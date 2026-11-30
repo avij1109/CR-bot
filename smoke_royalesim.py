@@ -8,16 +8,16 @@ import royalesim
 
 SEED = 42
 SUBMISSION_TICK = 100
-DELAYS = (0, 5)
+DELAYS = (0, 5, 30)
 CARD_TABLE = "client160635007_20261103"
 # RoyaleSim catalogue names for the requested in-game cards, in deck order.
 DECK = (
     ("Graveyard", "Graveyard", 0),
     ("Poison", "Poison", 0),
-    ("Knight", "Knight", 0),
+    ("Evo Knight", "Knight", 1),
     ("Hero Ice Wizard", "IceWizard", 2),
     ("Evo Furnace", "FirespiritHut", 1),
-    ("Evo Skeletons", "Skeletons", 1),
+    ("Skeletons", "Skeletons", 0),
     ("Goblin Hut", "GoblinHut", 0),
     ("Barbarian Barrel", "BarbLog", 0),
 )
@@ -27,7 +27,7 @@ def state(battle):
     return json.loads(battle.state_json())
 
 
-def run_case(delay, card_ids, forms, knight_id):
+def run_case(delay, card_ids, forms, knight_id, *, evolved=False):
     battle = royalesim.Battle(
         card_names=None,
         slot_of_k=[[0, 1, 2], [0, 1, 2]],
@@ -38,6 +38,10 @@ def run_case(delay, card_ids, forms, knight_id):
         seed=SEED,
         decks=[card_ids, card_ids],
         forms=[forms, forms],
+        evo_counts=([
+            [2 if evolved and card_id == knight_id else 0 for card_id in card_ids],
+            [0] * 8,
+        ] if evolved else None),
         shuffle=0,
         start_tick=0,
         elixir_milli=[10000, 10000],
@@ -48,6 +52,8 @@ def run_case(delay, card_ids, forms, knight_id):
     for player in state(battle)["players"]:
         assert player["deck"] == card_ids, player["deck"]
         assert player["forms"] == forms, player["forms"]
+    if evolved:
+        assert any(row[0] == knight_id and row[2] == 1 for row in state(battle)["players"][0]["evo"])
 
     battle.step([], SUBMISSION_TICK)
     assert state(battle)["tick"] == SUBMISSION_TICK
@@ -65,6 +71,8 @@ def run_case(delay, card_ids, forms, knight_id):
     execution_tick = SUBMISSION_TICK if delay == 0 else None
     appearance_tick = ready_tick = None
     initial_deploy_ticks = None
+    spawned_unit_type = None
+    unit_types = json.loads(battle.unit_types_json())
     while state(battle)["tick"] <= SUBMISSION_TICK + delay + 30:
         current = state(battle)
         knights = [
@@ -77,6 +85,7 @@ def run_case(delay, card_ids, forms, knight_id):
             if appearance_tick is None:
                 appearance_tick = current["tick"]
                 initial_deploy_ticks = knights[0]["deploy_ticks"]
+                spawned_unit_type = unit_types[knights[0]["unit_type"]]
             if knights[0]["deploy_ticks"] == 0:
                 ready_tick = current["tick"]
                 break
@@ -91,6 +100,7 @@ def run_case(delay, card_ids, forms, knight_id):
     assert appearance_tick == execution_tick + 1, appearance_tick
     assert initial_deploy_ticks == 19, initial_deploy_ticks
     assert ready_tick == execution_tick + 20, ready_tick
+    assert spawned_unit_type == ("Knight_EV1" if evolved else "Knight"), spawned_unit_type
 
     battle.step([], 6200)
     final = state(battle)
@@ -103,6 +113,7 @@ def run_case(delay, card_ids, forms, knight_id):
         "knight_ready_tick": ready_tick,
         "final_tick": final["tick"],
         "winner": final["winner"],
+        "unit_type": spawned_unit_type,
     }
 
 
@@ -121,15 +132,20 @@ def main():
     assert len(set(card_ids)) == 8
     forms = [form for _, _, form in DECK]
     knight_id = catalogue["Knight"]
-    cases = [run_case(delay, card_ids, forms, knight_id) for delay in DELAYS]
-    assert cases[1]["spawn_tick"] - cases[0]["spawn_tick"] == DELAYS[1] - DELAYS[0]
+    # Keep the original base-Knight timing regression with only Knight's form changed.
+    base_forms = forms.copy()
+    base_forms[card_ids.index(knight_id)] = 0
+    cases = [run_case(delay, card_ids, base_forms, knight_id) for delay in DELAYS]
+    for case in cases[1:]:
+        assert case["spawn_tick"] - cases[0]["spawn_tick"] == case["delay"]
+    evolved_case = run_case(0, card_ids, forms, knight_id, evolved=True)
     print(f"RoyaleSim {version} | card table: {CARD_TABLE} | seed {SEED}")
     print("Loaded deck (0=base, 1=evolution, 2=hero):")
     for label, name, form in DECK:
         print(f"  {label}: {name}, form={form}, id={catalogue[name]}")
-    for case in cases:
+    for case in cases + [evolved_case]:
         print(
-            f"delay={case['delay']}: submitted={case['submission_tick']}, "
+            f"{case['unit_type']} delay={case['delay']}: submitted={case['submission_tick']}, "
             f"executed={case['execution_tick']}, spawned={case['spawn_tick']}, "
             f"Knight ready={case['knight_ready_tick']}, "
             f"match ended={case['final_tick']}, winner={case['winner']}"
