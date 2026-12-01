@@ -26,6 +26,7 @@ from visible_tracker import VisibleTracker
 
 
 TABLE = "client160635007_20261103"
+FEATURE_SCHEMA = "hog_relative_v2"
 SCALE = royalesim.SUBTILE_PER_MILLITILE
 OUR = [("Graveyard", 0), ("Poison", 0), ("Knight", 1), ("IceWizard", 2), ("FirespiritHut", 1), ("Skeletons", 0), ("GoblinHut", 0), ("BarbLog", 0)]
 MATCHUPS = {
@@ -190,14 +191,32 @@ def features(obs, action, catalogue):
     canonical_ids = [next(card_id for card_id, row in catalogue.items() if row[0] == name) for name, _ in OUR]
     base += [1.0 if card in obs["our_hand"] else 0.0 for card in canonical_ids]
     one_hot = [0.0] * len(canonical_ids)
+    geometry = [0.0] * 7
     if action is None:
-        return np.array(base + [1.0, 0.0, 0.0, 0.0, 0.0] + one_hot, dtype=np.float32)
+        return np.array(base + [1.0, 0.0, 0.0, 0.0, 0.0] + one_hot + geometry, dtype=np.float32)
     if action[1] >= royalesim.HAND_SIZE:
-        return np.array(base + [0.0, 0.1, 0.0, 0.0, 1.0] + one_hot, dtype=np.float32)
+        return np.array(base + [0.0, 0.1, 0.0, 0.0, 1.0] + one_hot + geometry, dtype=np.float32)
     card = obs["our_hand"][action[1]]
     cost = catalogue[card][2]
     one_hot[canonical_ids.index(card)] = 1.0
-    return np.array(base + [0.0, cost / 10, action[2] / (18000 * SCALE), action[3] / (32000 * SCALE), 0.0] + one_hot, dtype=np.float32)
+    if catalogue[card][0] == "GoblinHut":
+        hog_id = next(card_id for card_id, row in catalogue.items() if row[0] == "HogRider")
+        visible_hogs = [entity for entity in obs["entities"] if entity[1] == 1 and entity[2] == hog_id and entity[3] == -1]
+        if visible_hogs:
+            hog = min(visible_hogs, key=lambda entity: entity[5])
+            hog_x, hog_y = hog[4] / SCALE, hog[5] / SCALE
+            hut_x, hut_y = action[2] / SCALE, action[3] / SCALE
+            lane_center = 3500 if hog_x < 9000 else 14500
+            geometry = [
+                1.0,  # Visible Hog and legal Hut candidate.
+                (hut_x - hog_x) / 18000,
+                abs(hut_x - hog_x) / 18000,
+                (hog_y - hut_y) / 32000,
+                abs(hut_x - lane_center) / 18000,
+                float((hut_x < 7000 and hog_x < 9000) or (hut_x > 11000 and hog_x >= 9000)),
+                float(7000 <= hut_x <= 11000),
+            ]
+    return np.array(base + [0.0, cost / 10, action[2] / (18000 * SCALE), action[3] / (32000 * SCALE), 0.0] + one_hot + geometry, dtype=np.float32)
 
 
 class ClonedPolicy:
@@ -355,17 +374,17 @@ def main():
         x = np.stack([entry[0] for result in results for entry in result["examples"]])
         y = np.array([entry[1] for result in results for entry in result["examples"]])
         match_ids = np.array([f"{entry[3]}:{entry[2]}" for result in results for entry in result["examples"]])
-        np.savez_compressed(ARTIFACTS / "search_teacher_examples.npz", features=x, labels=y, match_ids=match_ids)
+        np.savez_compressed(ARTIFACTS / "search_teacher_examples.npz", features=x, labels=y, match_ids=match_ids, feature_schema=np.array(FEATURE_SCHEMA))
         model = LogisticRegression(max_iter=300, class_weight="balanced", random_state=0)
         model.fit(x, y)
         with (ARTIFACTS / "search_teacher_bc.pkl").open("wb") as file:
-            pickle.dump({"model": model, "train_seeds": list(range(1, args.seeds + 1)), "matchups": list(MATCHUPS), "table": TABLE}, file)
+            pickle.dump({"model": model, "train_seeds": list(range(1, args.seeds + 1)), "matchups": list(MATCHUPS), "table": TABLE, "feature_schema": FEATURE_SCHEMA}, file)
         with (ARTIFACTS / "search_teacher_bc.pkl").open("rb") as file:
             loaded = pickle.load(file)["model"]
         assert np.array_equal(model.predict_proba(x[:16]), loaded.predict_proba(x[:16]))
         weight_norm = float(np.linalg.norm(model.coef_))
         assert weight_norm > 0
-        summary = {"matches": len(results), "examples": len(y), "positive": int(y.sum()), "seconds": round(sum(r["wall_seconds"] for r in results), 2), "weight_norm": round(weight_norm, 4), "checkpoint_reload_identical": True}
+        summary = {"matches": len(results), "examples": len(y), "positive": int(y.sum()), "seconds": round(sum(r["wall_seconds"] for r in results), 2), "weight_norm": round(weight_norm, 4), "feature_schema": FEATURE_SCHEMA, "checkpoint_reload_identical": True}
         (ARTIFACTS / "teacher_training_summary.json").write_text(json.dumps(summary, indent=2))
         print(json.dumps(summary, indent=2))
         return

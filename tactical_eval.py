@@ -14,14 +14,15 @@ from simulator_fixtures import OUR_FORMS, RED, SCALE, get_state, play, setup
 from visible_tracker import VisibleTracker
 
 
-def scene_hog_hut():
+def scene_hog_hut(*, seed=1, hog_x=3500, decision_tick=140):
     blue = ["GoblinHut"] + [name for name, _ in OUR if name != "GoblinHut"]
     forms = [OUR_FORMS[[name for name, _ in OUR].index(card)] for card in blue]
     red = ["HogRider", "Fireball", "Goblins", "Cannon", "Knight", "Skeletons", "Arrows", "Musketeer"]
-    b, ids = setup(blue, red, forms, delay=5)
+    b, ids = setup(blue, red, forms, seed=seed, delay=5)
     b.step([], 100)
-    play(b, 1, "HogRider", ids, 3500, 23500)
-    b.step([], 39)
+    play(b, 1, "HogRider", ids, hog_x, 23500)
+    assert decision_tick >= 101
+    b.step([], decision_tick - 101)
     history = [(105, 1, ids["HogRider"])]
     return b, history
 

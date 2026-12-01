@@ -13,7 +13,7 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import fbeta_score
 
-from benchmark import candidate_actions, features
+from benchmark import FEATURE_SCHEMA, candidate_actions, features
 
 
 class TwoStagePolicy:
@@ -37,7 +37,8 @@ class TwoStagePolicy:
 
 
 def main():
-    source = np.load("artifacts/search_teacher_examples_v1.npz")
+    source = np.load("artifacts/search_teacher_examples.npz")
+    assert str(source["feature_schema"]) == FEATURE_SCHEMA
     x, y, match_ids = source["features"], source["labels"], source["match_ids"]
     starts = np.append(np.flatnonzero(x[:, 14] == 1.0), len(y))
     states = x[starts[:-1], :14]
@@ -70,7 +71,7 @@ def main():
             labels += [1, 0]
     ranker = LogisticRegression(max_iter=500, C=0.3, fit_intercept=False, random_state=0)
     ranker.fit(np.stack(differences), np.array(labels))
-    checkpoint = {"trigger": trigger, "ranker": ranker, "threshold": threshold, "table": "client160635007_20261103", "train_seeds": [1, 2]}
+    checkpoint = {"trigger": trigger, "ranker": ranker, "threshold": threshold, "table": "client160635007_20261103", "train_seeds": [1, 2], "feature_schema": FEATURE_SCHEMA}
     path = Path("artifacts/two_stage_bc.pkl")
     with path.open("wb") as file:
         pickle.dump(checkpoint, file)
@@ -87,6 +88,7 @@ def main():
         "trigger_weight_norm": round(float(np.linalg.norm(trigger.coef_)), 4),
         "ranker_weight_norm": round(float(np.linalg.norm(ranker.coef_)), 4),
         "play_groups_for_ranker": play_groups,
+        "feature_schema": FEATURE_SCHEMA,
         "checkpoint_reload_identical": True,
     }
     Path("artifacts/two_stage_training_summary.json").write_text(json.dumps(summary, indent=2))

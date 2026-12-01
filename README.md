@@ -14,7 +14,7 @@ The exact deck is Graveyard, Poison, **Evo Knight**, Hero Ice Wizard, Evo Furnac
 
 ```bash
 .venv/bin/python simulator_fixtures.py
-.venv/bin/python -m unittest -v test_visible_tracker.py test_benchmark_config.py
+.venv/bin/python -m unittest -v test_visible_tracker.py test_benchmark_config.py test_shared_policy.py
 ```
 
 `simulator_fixtures.py` records Hog paths and Goblin Hut pulls, evolved Knight damage reduction, Knight plus Graveyard timing, Hero Ice Wizard ability, and Evo Furnace spawn timing in `artifacts/simulator_fixtures.json`. The Hog and Graveyard comparisons are simulator observations. The pinned upstream source tests used as references are in RoyaleSim tag `v0.1.59` (commit `eecd5d8ac38e3e6ea2cc61834011ec113468ef2e`). The available `IL_Replay_1115` data has no continuous board frames. Upstream commits one board-resolved real replay from an older client, but it contains none of these target interactions; its broader recording corpus is private. No target fixture is independently verified against real play.
@@ -87,3 +87,33 @@ On the untouched seeds, the 20 paired matches all passed the snapshot-rebuild ch
 | Graveyard | 0/5 | 5/5 | -6,406 / +6,706 |
 
 The final comparison is in `artifacts/benchmark_final_comparison.json`, with per-match rows and readable loss traces alongside it. The 120-tick, 3-placement opponent beat the training search in only three of four side-swapped calibration games; this is limited evidence of local strength, not validation against strong players. `tactical_eval.py` shows the two-stage clone missed a Hog pull with Goblin Hut, Graveyard behind evolved Knight, and the best Ice Wizard defense. The match-level missed-defense and counterpush counters are heuristics and should not be treated as verified missed opportunities. Replay behavior cloning and PPO were not run because the audited replay actions did not establish trustworthy hand, timing, and board-state labels.
+
+## Targeted Hog versus Hut update
+
+The original `scene_hog_hut()` checkpoint fired its play trigger (0.955 probability, 0.23 threshold) but ranked the teacher's center Hut pull 6th among 12 legal plays and chose Knight. The updated candidate features describe each Hut's position relative to the visible Hog and its lane. Regenerating eight full-match teacher examples alone yielded no visible-Hog Hut candidates, so `collect_hog_hut_examples.py` adds 18 clean search-labeled approaches from separate training seeds 11–28. `two_stage_bc.py` retrains the ranker on the combined examples.
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python inspect_hog_hut_checkpoint.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python benchmark.py train --seeds 2
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python collect_hog_hut_examples.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python two_stage_bc.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python inspect_hog_hut_checkpoint.py --checkpoint artifacts/two_stage_bc.pkl
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python hog_hut_targeted.py
+```
+
+On held-out seeds 301–306, three left-lane and three right-lane Hog approaches, Hut was legal and the trigger fired every time. The updated policy chose a pulling Hut with **zero tower hits in all six**. The teacher-preferred pull ranked first among all legal plays in four cases and second in two right-lane cases; the top-ranked center Hut in those two also pulled and allowed zero hits. The preserved old checkpoint chose Knight in all six and allowed 30 total tower hits. See `artifacts/hog_hut_baseline_diagnostic.json`, `artifacts/hog_hut_targeted.json`, and `artifacts/hog_hut_baseline_heldout.json`. These are isolated simulator scenes; the full benchmark and PPO remain deferred.
+
+## Shared action-model CPU pilot
+
+`shared_policy.py` uses one nonlinear scorer for every legal play on a uniform 1,000-millitile arena grid, plus wait and a legal Hero ability press. This finite grid has 627 positions; it does not represent every continuous simulator coordinate. The same visible-state, card-identity, and reusable spatial features apply to all eight cards. Card behavior comes from search rollout labels, with no card-specific tactical branch in the policy.
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python collect_shared_examples.py --horizon 220
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python train_shared_policy.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python shared_hog_regression.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python evaluate_shared_pilot.py
+```
+
+The collector scored all legal grid actions in 22 states from four archetypes, scripted/random/search opponents, and separate Hog training scenes: 15,771 candidate labels, with every deck card legal in at least four source groups. The 120-tick probe failed Hog–Hut because it ended before the pull's tower benefit; those artifacts are preserved with `_h120`. The 220-tick checkpoint passes the six held-out Hog pulls with zero tower hits, but the longer teacher horizon favored wait in only one training state.
+
+On matched whole matches at seeds 501–502 against the same held-out search opponent, both the preserved Hog checkpoint and the shared pilot lost **8/8**. Mean tower HP difference was -6,310 for the old checkpoint and -6,396 for the shared pilot. Play rates were 245/1,274 (19.23%) and 247/1,299 (19.01%); waits while a grid play was legal were 31 and 79. Neither policy played Graveyard or Poison in those matches. Results are in `artifacts/shared_pilot_summary.json` and `artifacts/shared_pilot_matches.json`; the new checkpoint is `artifacts/shared_policy_pilot.pkl`, and the preserved old checkpoint is `artifacts/two_stage_bc_hog_v2.pkl`. This small pilot does not justify replacing the old policy or starting PPO.

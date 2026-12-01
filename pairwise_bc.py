@@ -12,7 +12,7 @@ os.environ["MKL_NUM_THREADS"] = "1"
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
-from benchmark import candidate_actions, features
+from benchmark import FEATURE_SCHEMA, candidate_actions, features
 
 
 class PairwisePolicy:
@@ -29,6 +29,7 @@ class PairwisePolicy:
 
 def main():
     source = np.load("artifacts/search_teacher_examples.npz")
+    assert str(source["feature_schema"]) == FEATURE_SCHEMA
     x, y = source["features"], source["labels"]
     # Each choice group starts with the wait candidate (feature 14).
     starts = np.flatnonzero(x[:, 14] == 1.0)
@@ -57,7 +58,7 @@ def main():
         group_correct += int(np.argmax(scores) == np.argmax(y[a:b]))
     output = Path("artifacts/pairwise_bc.pkl")
     with output.open("wb") as file:
-        pickle.dump({"model": model, "table": "client160635007_20261103", "train_seeds": [1, 2]}, file)
+        pickle.dump({"model": model, "table": "client160635007_20261103", "train_seeds": [1, 2], "feature_schema": FEATURE_SCHEMA}, file)
     with output.open("rb") as file:
         loaded = pickle.load(file)["model"]
     assert np.array_equal(model.decision_function(x[:16]), loaded.decision_function(x[:16]))
