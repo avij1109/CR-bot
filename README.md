@@ -117,3 +117,33 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python eval
 The collector scored all legal grid actions in 22 states from four archetypes, scripted/random/search opponents, and separate Hog training scenes: 15,771 candidate labels, with every deck card legal in at least four source groups. The 120-tick probe failed Hog–Hut because it ended before the pull's tower benefit; those artifacts are preserved with `_h120`. The 220-tick checkpoint passes the six held-out Hog pulls with zero tower hits, but the longer teacher horizon favored wait in only one training state.
 
 On matched whole matches at seeds 501–502 against the same held-out search opponent, both the preserved Hog checkpoint and the shared pilot lost **8/8**. Mean tower HP difference was -6,310 for the old checkpoint and -6,396 for the shared pilot. Play rates were 245/1,274 (19.23%) and 247/1,299 (19.01%); waits while a grid play was legal were 31 and 79. Neither policy played Graveyard or Poison in those matches. Results are in `artifacts/shared_pilot_summary.json` and `artifacts/shared_pilot_matches.json`; the new checkpoint is `artifacts/shared_policy_pilot.pkl`, and the preserved old checkpoint is `artifacts/two_stage_bc_hog_v2.pkl`. This small pilot does not justify replacing the old policy or starting PPO.
+
+## RoyaleFish offline compatibility and replay audit
+
+The exact-deck `C-furnace-graveyard-v862.pt` is pinned to RoyaleFish commit `706c5c9acfdba50dd901a8d21014f8eba8b9d96d` under `artifacts/royalefish_20261201/upstream`. FirstLight_CR is pinned to `4c82496ad5af49a3c7ea2392f26ff7bac33d9707` in the same artifact tree. The checkpoint loads on CPU with PyTorch 2.15.0+cpu, RoyaleSim 0.1.59, and card table `client160635007_20261103`. The default-table vocabulary and selected-table unit remap match the checkpoint's 149 card IDs and 244 unit rows. No newer delay-fixed exact-deck file was found on the published main or delay branches. The upstream [training note](https://github.com/fabiospalla9-tech/RoyaleFish/blob/706c5c9acfdba50dd901a8d21014f8eba8b9d96d/docs/new-models-november-2026.md) says v862 was trained with an unintended near-zero command delay.
+
+The pilot compares the pinned RoyaleFish checkpoint with `artifacts/shared_policy_pilot.pkl`, preserving `artifacts/two_stage_bc_hog_v2.pkl`. Both policies face the same frozen search opponent on fresh seeds, with side swaps, four archetypes, symmetric 0 or 30 tick command delay, and no GPU. The RoyaleFish adapter uses the upstream action mapping: wait, four hand slots, three ability buttons, and a 576-cell own-frame placement grid. It uses the upstream play threshold `tau=0.3439` and deterministic argmax. Its input includes the opponent's simulator ability-ready bit and unfiltered simulator entities, so it is a **privileged simulator reference**. `artifacts/royalefish_20261201/input_audit.json` and `mapping_audit.json` record the input check.
+
+```bash
+.venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu'
+python3.12 -m venv artifacts/royalefish_20261201/venv55
+artifacts/royalefish_20261201/venv55/bin/python -m pip install 'royalesim==0.1.55' 'numpy==2.5.5'
+.venv/bin/python smoke_royalesim.py
+.venv/bin/python verify_royalefish_delay.py
+RF_DELAY_OUT=delay_both_sides_royalesim055.json artifacts/royalefish_20261201/venv55/bin/python verify_royalefish_delay.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --games-per-policy-delay 16 --horizon 120 --positions 2 --seed-start 1501 --tag royalefish_20261201_matched
+.venv/bin/python summarize_royalefish_pilot.py artifacts/royalefish_20261201_matched/pilot_games.jsonl
+```
+
+The per-game file is append-only and reruns skip completed seed, matchup, seat, delay, and policy combinations. `artifacts/royalefish_20261201/manifest.json` records checkpoint hashes and versions. The two-side timing probe records Evo Knight submission, execution, appearance, and ready ticks separately at both delays. It also reproduces the upstream bug: setting a reported 30-tick delay after reset still executes the command at the submission tick on both tested simulator versions.
+
+The pinned RoyaleFish replay converter needs `native_runner` from FirstLight_CR and calls `Battle.set_tower_troops` and `set_king_levels`, which neither tested RoyaleSim wheel exposes. An isolated `artifacts/royalefish_20261201/conversion_compat` copy guards those calls and fixes the pinned adapter's double count of `source_final_tower_hp.total`; upstream files are unchanged. It uses the original 50 audited exact-deck JSONL rows and writes each match incrementally:
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python artifacts/royalefish_20261201/audit_converter.py
+.venv/bin/python artifacts/royalefish_20261201/summarize_converter.py
+RF_AUDIT_OUT=converter_50_royalesim055.jsonl OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 artifacts/royalefish_20261201/venv55/bin/python artifacts/royalefish_20261201/audit_converter.py
+.venv/bin/python artifacts/royalefish_20261201/summarize_converter.py artifacts/royalefish_20261201/converter_50_royalesim055.jsonl
+```
+
+On 0.1.59 the converter processed 50/50, accepted 3,865/4,455 recorded plays, and emitted 22,108 samples, but simulated winners matched only 27/50 recorded winners. On documented upstream 0.1.55, it accepted 4,047 plays and matched 29/50 winners. Eight matches use a Royal Chef tower troop that the compatibility copy cannot equip. All 50 original replays have uncertain opening hands and no independent board frames; the converter's 20,120 wait samples on 0.1.59 are simulator labels and none is validated as a legal real wait. See `converter_summary.json` and `converter_summary_royalesim055.json` for placement, timing, truncation, crowns, and tower-HP checks. Replay imitation remains deferred.
