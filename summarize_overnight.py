@@ -51,6 +51,29 @@ def analyze(rows, expected_policies=None):
     policies = expected_policies or sorted({r['policy'] for r in rows})
     out['matched_sets'] = sum(set(policies) <= set(p) for p in paired.values())
     out['expected_policies'] = policies
+    out['by_matchup_seed'] = {}
+    for seed, matchup in sorted({(r['seed'], r['matchup']) for r in clean}):
+        matches = [(k[2], p) for k, p in paired.items() if k[0] == seed and k[1] == matchup]
+        row = {'seats': len(matches), 'policies': {}, 'paired_tower_hp': {}}
+        for policy in policies:
+            games = [p[policy] for _, p in matches if policy in p]
+            if games:
+                row['policies'][policy] = {
+                    'games': len(games),
+                    'wdl': {name: sum(g['result'] == name for g in games)
+                            for name in ('win', 'draw', 'loss')},
+                    'tower_hp_difference_mean': round(mean(g['tower_hp_difference'] for g in games), 1),
+                }
+        for i, left in enumerate(policies):
+            for right in policies[i + 1:]:
+                diffs = {str(seat): p[left]['tower_hp_difference'] - p[right]['tower_hp_difference']
+                         for seat, p in matches if left in p and right in p}
+                if diffs:
+                    row['paired_tower_hp'][f'{left}_minus_{right}'] = {
+                        'pairs': len(diffs), 'mean': round(mean(diffs.values()), 1),
+                        'by_seat': diffs,
+                    }
+        out['by_matchup_seed'][f'{matchup}/{seed}'] = row
     for i, left in enumerate(policies):
         for right in policies[i + 1:]:
             for matchup in ['all'] + sorted({r['matchup'] for r in clean}):

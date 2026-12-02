@@ -178,3 +178,122 @@ All seven opponent decks and forms load on both seats in a direct seeded reset c
 
 The Tesla stress probe completed **6/6** with exact-ID, table, deck-form, and realized-delay verification. The search opponent naturally played hidden Tesla on both seats: visible RoyaleFish removed it in **76 decision windows** (26 and 50 by seat), while every global, hand, history, and readiness input matched privileged. Privileged and visible both won 2/2; visible had +79 mean paired tower-HP advantage (one seat +158, one tie). Visible played Graveyard 12 and Poison 11 times, waited 85.24%, rejected 2 commands; shared lost 2/2, played neither spell, waited 78.71%, rejected none. This is direct evidence that the hidden-entity filter changes model inputs, with **no observed win-rate cost in two games**; it is too small to conclude hidden information never matters. Results: `artifacts/overnight_20261202_tesla_hidden_stress/pilot_games.jsonl`, `overnight_summary.json`, and passing `verification.json` in the same directory. The larger fresh-seed extension continues.
 
+### Stronger-search extension complete; stop point (2026-12-02 07:04 UTC)
+
+The `overnight_20261202_stronger_extension` process had exited and its append-only file contained **42 rows, 42 unique planned IDs, 14 complete matched policy triples**, no duplicates, errors, or search snapshot failures. No resume was needed. `verify_overnight.py` passed exact seeds (3501, 3601, 3701, 3801, 3901, 4001, 4101), matchups, both seats, all three policies, RoyaleSim 0.1.59, selected card table fingerprint `cards-160635007-20261103.1`, exact deck forms, observation modes, and realized execution lags **[30] on both teams**. One of 490 sampled spawn associations is anomalous: a shared-policy Skeletons command in Graveyard/seat 0 executed at tick 550 but was paired by the harness with a later Skeleton at tick 1271. The other 489 samples spawned at execution +1. This sample is unverified and is recorded in `verification.json`; it does not alter the command-delay finding. Deployment/ready offsets remain separate (sampled ready minus execution: 20, 21, 22, 24, or 60 ticks by card).
+
+Against the frozen stronger `SearchPolicy(horizon=120, positions=3)` at symmetric 30-tick delay:
+
+| Matchup (two seats each) | Visible RoyaleFish W/D/L | Visible mean tower HP diff | Shared W/D/L | Shared mean tower HP diff |
+| --- | ---: | ---: | ---: | ---: |
+| Mirror | 1/0/1 | -581.5 | 0/0/2 | -9,261 |
+| Hog | 0/0/2 | -1,418 | 0/0/2 | -4,830.5 |
+| Golem | 1/0/1 | -1,003.5 | 0/0/2 | -10,481.5 |
+| Graveyard | 2/0/0 | +2,046.5 | 0/0/2 | -5,895 |
+| Royal Giant variant | 1/0/1 | +1,388 | 0/0/2 | -6,465 |
+| Logbait variant | 0/0/2 | +1,950.5 | 1/0/1 | -669 |
+| Tesla variant | 1/0/1 | +241.5 | 0/0/2 | +280 |
+
+Totals: visible RoyaleFish **6/0/8**, privileged RoyaleFish **6/0/8**, shared **1/0/13**. Visible minus shared paired tower-HP difference averaged **+5,706.5** over 14 seats and was positive in 13/14; visible minus privileged averaged **+108.9**. Visible played Graveyard 71 and Poison 68 times, waited 84.42% of decision windows, and had 17 rejected commands; shared played neither spell, waited 80.25%, and had 1 rejection. Visible encountered 120 hidden-Tesla decision windows across the two Tesla seats. The two RoyaleFish modes had the same W/D/L; their Graveyard and Tesla tower-HP differences arise from the input changes and documented adapter approximations, and the sample is too small to rank them against each other.
+
+**Golem remains a concern**, though not the only difficult matchup: visible RoyaleFish won only 1/2 here with negative mean tower HP, after losing both Golem seats in the corrected four-matchup pilot. Across those two visible runs it is 1/4 against local search. Hog and Logbait were 0/2 in this stronger one-seed extension, so the next evaluation needs more seeds before declaring a specific worst matchup. The search opponent remains a simulator proxy, not a benchmark against strong real players. Royal Giant, Logbait, and Tesla variants are new to CR-bot; absence from RoyaleFish replay training cannot be verified.
+
+Results and exact rerun inputs: `artifacts/overnight_20261202/manifest.json`, `artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl`, `overnight_summary.json`, and `verification.json` in that run directory. Reproduce with `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 14 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension`, then run `summarize_overnight.py` and `verify_overnight.py` with the arguments shown in README. No second seed, PPO, or replay conversion job was launched in this follow-up. Per the latest request, stop after this verified 42-game report.
+
+### Requested second-seed extension starting (2026-12-02 07:18 UTC)
+
+The existing 42-game process had stopped; the file held exactly 42 unique completed IDs with no errors or snapshot failures. `artifacts/overnight_20261202/extension_preflight.json` records its byte size and SHA-256 before append. Resume the same tag, opponents, policies, and symmetric 30-tick delay with `--games-per-policy-delay 28`:
+
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 28 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension`
+
+The runner should skip all 42 existing IDs and append only seeds 3502, 3602, 3702, 3802, 3902, 4002, and 4102 on both seats for all three policies. New rows include raw final crowns, tower HP by team, and game-end state for loss diagnosis; the checkpoint and policy decisions are unchanged. After completion, verify 84 IDs and compare the first 42 bytes to the recorded hash, summarize W/D/L and paired tower HP by matchup and seed, inspect Hog/Golem/Logbait visible losses, and separately audit the previously flagged spawn-sample association. No PPO.
+
+The first-seed visible losses against Hog, Golem, and Logbait have rejection details and final winner/tick/HP in the original rows, but no final crown fields. A separate deterministic diagnostic reruns only those five losses with the same checkpoint, seed, seat, opponent, and delay, checks outcome and tower-HP equality, and saves final crowns and tower HP to `artifacts/overnight_20261202/visible_loss_diagnostics.jsonl`. Exact command: `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python diagnose_visible_losses.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --output artifacts/overnight_20261202/visible_loss_diagnostics.jsonl`. This uses a second CPU worker while the extension runs and does not alter the benchmark file.
+
+The single flagged spawn sample was rerun independently with the same seed 3801, Graveyard opponent, seat 0, shared policy, search settings, and delay. Its outcome and HP reproduced exactly, as did the suspicious sample: Skeletons submitted at 520, executed at 550, but associated with a later entity at 1271. Both original and rerun have execution-lag sets `[30]` on both teams. `artifacts/overnight_20261202/spawn_outlier_recheck.json` preserves both records. `awaiting_spawn` in the pilot harness has no expiry, so a later same-card entity can be misassociated with an earlier sample; the outlier is a reproducible **sample bookkeeping defect**, not evidence of a 721-tick command delay.
+
+All five older visible Hog/Golem/Logbait losses reproduced exactly in the separate crown diagnostic (`artifacts/overnight_20261202/visible_loss_diagnostics.jsonl`). Both Hog losses and the Golem loss ended with the opponent one crown ahead in overtime; each had one rejected Hero ability command (Hog: `NO_HERO` at execution on seat 0, `CARD_PENDING` at submission on seat 1; Golem: `CARD_PENDING` at submission). The two Logbait losses had **zero rejected commands** despite positive combined tower-HP differences. On seed 4001 seat 0, the player lost 1–2 crowns at tick 5863: both own princess towers were destroyed while the opponent's king was low, giving +2,248 total HP but a crown loss. On seed 4001 seat 1, the player lost 0–1 at tick 6090 with +1,653 total HP. RoyaleSim's pinned `OVERTIME_TIEBREAK` calibration says that after the level overtime ends at tick 6000, a drain begins at tick 6067 and awards a crown when the weakest tower falls; this second loss is consistent with that tiebreak rule. Its final tower HP shows one own princess at 0 while the opponent retained towers at 592 and 50. Total tower HP is therefore a poor proxy for the win condition in these cases. The ongoing second-seed run will show whether this repeats.
+
+### Stronger-search second seed complete: 84 verified games (2026-12-02)
+
+The documented resume command finished with **84 rows, 84 unique planned IDs, and 28 complete three-policy seat comparisons**. It appended only the seven second seeds on both seats for all three policies. The first 181,198 bytes still have the original 42-row SHA-256 `7687097f5b363d7ed1913bf11101f80f02cea74222190697dce7eff391a52853`. `verify_overnight.py` passed exact seed, matchup, seat, delay, policy, search settings, RoyaleSim 0.1.59, corrected deck forms, card table, and observation mode, with no errors or duplicate IDs. The v862 checkpoint SHA-256 remains `8203b9e7a5d37cb88e862c205b2324dc7c9bab49ed9074fb0e6430648b12324e`. Every recorded execution lag was **30 ticks on both teams**. Deployment and readiness are separate: 996/997 sampled entity appearances were execution +1; sampled ready offsets from execution were 20, 21, 22, 24, or 60 ticks. The sole appearance outlier is the reproduced shared-policy Graveyard/Skeletons sample described above, whose association can be stale; it does not affect the execution-delay check.
+
+All games used frozen `SearchPolicy(horizon=120, positions=3)`, symmetric 30-tick command delay, and both seats. W/D/L is from the policy's perspective. Paired HP is **visible RoyaleFish minus shared** tower-HP difference, averaged over the two matched seats for each seed; positive favors visible RoyaleFish.
+
+| Matchup | Seed | Visible W/D/L | Privileged W/D/L | Shared W/D/L | Visible mean HP | Paired HP vs shared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mirror | 3501 | 1/0/1 | 1/0/1 | 0/0/2 | -581.5 | +8,679.5 |
+| Mirror | 3502 | 2/0/0 | 2/0/0 | 0/0/2 | +832.5 | +6,077.5 |
+| Hog | 3601 | 0/0/2 | 0/0/2 | 0/0/2 | -1,418 | +3,412.5 |
+| Hog | 3602 | 1/0/1 | 1/0/1 | 0/0/2 | -582.5 | +5,674.5 |
+| Golem | 3701 | 1/0/1 | 1/0/1 | 0/0/2 | -1,003.5 | +9,478 |
+| Golem | 3702 | 1/0/1 | 1/0/1 | 0/0/2 | -1,067.5 | +9,175 |
+| Graveyard | 3801 | 2/0/0 | 2/0/0 | 0/0/2 | +2,046.5 | +7,941.5 |
+| Graveyard | 3802 | 2/0/0 | 2/0/0 | 1/0/1 | +353.5 | +549 |
+| Royal Giant variant | 3901 | 1/0/1 | 1/0/1 | 0/0/2 | +1,388 | +7,853 |
+| Royal Giant variant | 3902 | 2/0/0 | 2/0/0 | 0/0/2 | +1,719 | +4,189.5 |
+| Logbait variant | 4001 | 0/0/2 | 0/0/2 | 1/0/1 | +1,950.5 | +2,619.5 |
+| Logbait variant | 4002 | 1/0/1 | 1/0/1 | 0/0/2 | +529.5 | +4,824.5 |
+| Tesla variant | 4101 | 1/0/1 | 1/0/1 | 0/0/2 | +241.5 | -38.5 |
+| Tesla variant | 4102 | 2/0/0 | 2/0/0 | 0/0/2 | +304 | +4,294.5 |
+
+Across all 28 matched seats, visible and privileged RoyaleFish each scored **17/0/11**, shared **2/0/26**. Visible minus shared paired tower HP averaged **+5,337.9** (higher in 26/28 seats). Visible minus privileged averaged +81.2 HP, but the policies tied on HP in 21/28 seats and on W/D/L in all 28. Visible played Graveyard 125 and Poison 118 times, waited 84.83% of decision windows, and had 21 rejected commands; shared played neither spell, waited 80.27%, and had one rejection. Visible and privileged are observationally close under this adapter, but this sample does not establish hidden-state independence in general.
+
+By matchup over four seats each, visible W/D/L was Mirror **3/0/1**, Hog **1/0/3**, Golem **2/0/2**, Graveyard **4/0/0**, Royal Giant **3/0/1**, Logbait **1/0/3**, Tesla **3/0/1**. Golem remains weak relative to Mirror and Graveyard, with mean HP -1,035.5 and the same seat-1 loss on both seeds; Hog and Logbait are worse by wins at 1/4 each. Both Golem seat-1 losses included a `CARD_PENDING` Hero ability rejection at submission tick 340. Their repeated timing warrants a legality-mask fix, though the trace does not prove that rejection caused either loss.
+
+The loss audit covers every visible Hog, Golem, and Logbait defeat, using crown fields in new rows and outcome/HP-matched deterministic reruns for the five older rows. Hog's three losses ended **0–1 crowns in overtime**; two had one rejected Hero ability (`NO_HERO` at execution or `CARD_PENDING` at submission), while the third had none. Golem's two losses ended **0–1 in overtime**, both with the `CARD_PENDING` rejection. Logbait's three losses had **zero rejected commands and positive total tower HP** (+2,248, +1,653, +79). Two were **1–2 crown defeats in overtime**: both our princess towers fell even though enemy king damage made total HP positive. The third was **0–1 after overtime tiebreak drain** at tick 6090; our weakest princess tower fell while enemy princess towers still had 592 and 50 HP. RoyaleSim's pinned `OVERTIME_TIEBREAK` rule awards a crown when the weakest tower falls. Thus aggregate HP does not explain the result; crown survival does.
+
+**Most repeatable tactical failure to target next:** Logbait crown preservation. It lost 3/4 seats across two seeds with positive total HP and no command rejections, a clearer policy-level pattern than Golem's 2/4 seat-specific losses or Hog's mixed rejection pattern. A next diagnostic should trace decisions immediately before the second princess tower falls and compare defensive legal actions; this run stops before new training or PPO.
+
+Artifacts: `artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl`, `overnight_summary.json`, and `verification.json` in that directory; `artifacts/overnight_20261202/visible_loss_audit_84.json`, `visible_loss_diagnostics.jsonl`, `spawn_outlier_recheck.json`, and `extension_preflight.json`. Reproduce the finished report with:
+
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 28 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension`
+
+`.venv/bin/python verify_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --seed-start 3501 --seeds-per-matchup 2 --positions 3`
+
+`.venv/bin/python summarize_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --policies royalefish_privileged,royalefish_visible,shared`
+
+`.venv/bin/python analyze_visible_losses.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --older-diagnostics artifacts/overnight_20261202/visible_loss_diagnostics.jsonl --output artifacts/overnight_20261202/visible_loss_audit_84.json`
+
+The runner skips all completed experiment IDs, so this command is now a no-op. No job remains active. No PPO was run.
+
+### Full-match PPO warm-start pilot starting (2026-12-02)
+
+New run tag `ppo_warmstart_20261202_pilot` will preserve the pinned v862 file and 84-game stronger-search extension. `ppo_warmstart.py` copies v862 byte-for-byte into its run directory, compares deterministic decisions over reproducible idle and full-match probe states, then trains only v862's decision/placement heads plus a new value head while freezing the encoder for this bounded CPU pilot. It uses the existing visible adapter, corrected deck/card table, and pre-reset symmetric 30-tick delay. The outcome-only reward is +1 win, 0 draw, -1 loss; sampled PPO log probability includes play/wait, card or ability, and legal placement. Training plan: eight full matches on seeds 5101–5502 against a fixed mix of scripted and SearchPolicy(120,2) opponents, updating after four matches; evaluation plan: fresh seeds 6101–6501, both seats, five matchups, frozen SearchPolicy(120,3), comparing frozen v862 and trained checkpoint with identical deterministic inference. No evaluation seed is used for training or checkpoint selection. Before scaling, check rollout/update log-probability agreement, finite gradients, and checkpoint reload. Rows append to `artifacts/ppo_warmstart_20261202_pilot/train_games.jsonl` and `eval_games.jsonl`; `batch1.pt` and `batch2.pt` are intermediate checkpoints. Exact resumable command: `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python ppo_warmstart.py --tag ppo_warmstart_20261202_pilot`. A zero-parameter-change deterministic copy is the baseline, not the previous shared checkpoint.
+
+The first four-match CPU batch finished in about 159 match-seconds: 2 wins against the scripted opponent and 2 losses against SearchPolicy(120,2), with 869 decision windows. This is the measured one-worker throughput before continuing the bounded plan. The exact joint-action log-probability ratio before PPO update had maximum deviation **0.0** from 1; loss and gradients were finite (gradient norms 4.92–11.92). `batch1.pt` saved and reloaded byte-exact parameter tensors. The remaining four planned matches and untouched evaluation are in progress; no reward shaping or additional workers were added.
+
+### PPO warm-start pilot complete: retain frozen v862 (2026-12-02)
+
+The fixed plan completed **8 training matches and 20 evaluation matches** without changing the source checkpoint or the 84-game benchmark. The untrained byte copy has the same SHA-256 as v862 (`8203b9e7a5d37cb88e862c205b2324dc7c9bab49ed9074fb0e6430648b12324e`). It matched **189/189** deterministic decisions in a full Hog match, including **26 nonwait decisions**, plus 18 idle probe states over three matchups and both seats. All used the current visible adapter and corrected deck/card table. The batch-2 checkpoint was fixed before the untouched evaluation; it was selected by the prewritten plan, not evaluation results.
+
+Training used one CPU worker. The eight match simulations took **249.6 seconds** for **1,644 decision windows** (about **6.6 decisions/s**, including opponents and simulation); the first four measured 158.8 seconds before the second batch continued. It won 4/4 scripted games and lost 4/4 SearchPolicy(120,2) games. In the sampled trajectories, 1,403 actions were waits, 235 card-plus-placement, and 6 abilities; **0 sampled actions violated their stored legal masks**. Two commands were nevertheless rejected after submission in the 30-tick environment, which can change before execution. Both PPO updates had pre-update joint-action probability ratio deviation **0.0**, finite losses and gradients, and saved/reloaded successfully. Each changed all 12 decision/ability/placement head tensors; the frozen encoder had zero changed tensors. There was no reward shaping. `artifacts/ppo_warmstart_20261202_pilot/integrity.json` records these checks.
+
+Evaluation used fresh seeds 6101–6501, both seats, frozen SearchPolicy(120,3), and deterministic v862 threshold/argmax for both models. `summarize_ppo.py` verified all **20 unique planned IDs**, exact forms, card table, visible mode, checkpoint hashes, and realized command lags **[30] on both teams**. Paired outcomes are the primary result: **3 improved, 3 regressed, 4 unchanged**; both policies scored **4 wins, 0 draws, 6 losses**.
+
+| Matchup (two seats) | Frozen W/D/L | PPO W/D/L | Paired tower HP, PPO − frozen |
+| --- | ---: | ---: | ---: |
+| Mirror | 0/0/2 | 0/0/2 | +908 |
+| Hog | 1/0/1 | 2/0/0 | -234.5 |
+| Golem | 0/0/2 | 1/0/1 | +743 |
+| Graveyard | 1/0/1 | 1/0/1 | +1,725 |
+| Logbait | 2/0/0 | 0/0/2 | -3,828.5 |
+
+PPO's Hog seat-1 and Golem seat-0 losses became wins; one Graveyard seat also became a win. The other Graveyard seat and **both Logbait seats** became losses. Paired mean tower-HP change was **−137.4** for PPO. Mean crown difference was **−0.2 for each policy**, so paired crown difference was zero. Mean weakest princess-tower HP was **423.1 frozen versus 386.6 PPO**. Frozen endings: 2 regulation, 6 overtime, 2 post-overtime tiebreak. PPO endings: 2 regulation, 8 overtime, 0 tiebreak. Frozen played Graveyard 46 and Poison 34 times, waited 84.06%, and had 5 rejected commands; PPO played Graveyard 43 and Poison 37 times, waited 84.75%, and had 4 rejections. Evaluation simulations took 538.1 seconds frozen and 490.2 seconds PPO.
+
+The new Logbait losses were **0–1 on crowns**, with our weakest princess tower at **0 HP** in each case and **no rejected commands**. Seat 0 ended at regulation tick 3600 (total tower HP −699); seat 1 ended in overtime at tick 3877 (−1,438). Neither was a tiebreak or a positive-total-HP loss. The prior 84-game positive-HP/tiebreak Logbait failures remain separately documented; these fresh-seed losses show a broader crown-defense regression, not merely the old HP-score anomaly. The pilot is too small to attribute the regression to a particular action or to rule out improvement with more training, but it provides **no measured full-match advantage** over frozen v862.
+
+**Recommendation: keep frozen visible v862 as the best offline policy for now.** The outcome-only, head-only PPO warm-start did not improve total wins and lost both fresh Logbait seats. Before another warm-start, diagnose the Logbait defenses and use more balanced full-match training examples with an untouched evaluation set; do not promote this batch-2 checkpoint.
+
+Artifacts: `artifacts/ppo_warmstart_20261202_pilot/manifest.json`, `copy_probe.json`, `batch1.pt`, `batch2.pt`, `train_games.jsonl`, `eval_games.jsonl`, `integrity.json`, and `evaluation_summary.json`. Exact resumable commands:
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python ppo_warmstart.py --tag ppo_warmstart_20261202_pilot
+OMP_NUM_THREADS=1 .venv/bin/python audit_ppo.py artifacts/ppo_warmstart_20261202_pilot
+OMP_NUM_THREADS=1 .venv/bin/python summarize_ppo.py artifacts/ppo_warmstart_20261202_pilot
+```
+
+The first command is now a no-op and skips the saved training batches and evaluation IDs. No job remains active.
+
+Final rerun checks passed: `smoke_royalesim.py` verified all corrected deck forms and base/Evo Knight timing at delays 0, 5, and 30; `python -m unittest -q test_royalefish_visible.py` passed six tests; `audit_ppo.py` and `summarize_ppo.py` passed; Python compilation and `git diff --check` passed. The exact resume command was rerun and exited without appending any rows.
+

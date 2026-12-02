@@ -169,8 +169,22 @@ A separate stronger-search Tesla probe used seed 4401 on both seats. The search 
 The stronger fresh-seed run uses one frozen `SearchPolicy(120,3)` and includes Mirror, Hog, Golem, Graveyard, and new-to-CR-bot Royal Giant, Logbait, and Tesla deck variants. Absence of these variants from RoyaleFish replay pretraining cannot be verified. It is append-only and resumes by exact seed, matchup, seat, delay, policy, and opponent configuration:
 
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 14 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension
-# After verifying the first seed per matchup, change 14 to 28 to append a second seed.
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 28 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension
 .venv/bin/python summarize_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --policies royalefish_privileged,royalefish_visible,shared
-.venv/bin/python verify_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --seed-start 3501 --seeds-per-matchup 1 --positions 3
+.venv/bin/python verify_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --seed-start 3501 --seeds-per-matchup 2 --positions 3
+.venv/bin/python analyze_visible_losses.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --older-diagnostics artifacts/overnight_20261202/visible_loss_diagnostics.jsonl --output artifacts/overnight_20261202/visible_loss_audit_84.json
 ```
+
+The stronger extension completed **84/84 unique games and 28 matched policy triples** across two seeds per matchup. Visible and privileged RoyaleFish each went **17 wins, 11 losses**; shared went **2 wins, 26 losses**. Visible beat shared by +5,337.9 paired tower HP on average (higher in 26/28 seats), played Graveyard 125 and Poison 118 times, waited 84.83%, and had 21 rejected commands. Visible went 1/4 against Hog and Logbait and 2/4 against Golem. Its three Logbait losses all had positive total tower HP but lost on crowns or overtime tiebreak, with no rejected commands. `verification.json` passes exact IDs, environment, forms, and 30-tick execution on both teams; one reproducible spawn-sample misassociation remains in a shared Graveyard game (996/997 sampled appearances at execution +1). Full per-seed W/D/L, paired HP, and loss endings are in `overnight_summary.json`, `visible_loss_audit_84.json`, and `PROGRESS.md`.
+
+## Full-match PPO warm-start pilot
+
+The bounded CPU pilot copies the pinned visible v862 checkpoint, freezes its encoder, and applies two outcome-only PPO updates to its decision and placement heads plus a new value head. Training uses eight complete matches against scripted and search opponents; evaluation uses untouched seeds, both seats, five matchups, and the same frozen SearchPolicy(120,3) for the untrained copy and trained checkpoint. The runner uses the corrected deck, visible adapter, legal action masks, and verified symmetric 30-tick command delay.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python ppo_warmstart.py --tag ppo_warmstart_20261202_pilot
+OMP_NUM_THREADS=1 .venv/bin/python audit_ppo.py artifacts/ppo_warmstart_20261202_pilot
+OMP_NUM_THREADS=1 .venv/bin/python summarize_ppo.py artifacts/ppo_warmstart_20261202_pilot
+```
+
+The untrained copy reproduced 189/189 deterministic full-match decisions, including 26 nonwait decisions. Both PPO updates passed pre-update log-probability ratio and finite-gradient checks and changed the intended heads. In ten matched evaluation seats, trained versus frozen had **3 improved, 3 regressed, 4 unchanged outcomes**; both finished **4/0/6**. PPO lost both Logbait seats that frozen v862 won, with no rejected commands. Keep frozen v862 as the current offline policy. The run manifest, checkpoints, per-game rows, integrity checks, and full result breakdown are under `artifacts/ppo_warmstart_20261202_pilot/` and in `PROGRESS.md`.

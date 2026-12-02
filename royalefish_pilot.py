@@ -24,7 +24,7 @@ import numpy as np
 import royalesim
 import torch
 
-from benchmark import OUR, MATCHUPS, SCALE, SearchPolicy, TABLE, state
+from benchmark import OUR, MATCHUPS, SCALE, RandomLegal, Scripted, SearchPolicy, TABLE, state
 from shared_policy import ACTION_GRID, SharedPolicy, feature_matrix
 from visible_tracker import VisibleTracker
 
@@ -353,9 +353,12 @@ def form_at_play(player, card_id):
     return form
 
 
-def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, horizon, positions):
+def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, horizon, positions,
+             learner_override=None, opponent_kind="search", shadow_inputs=True):
     b, catalogue, ids = make_battle(seed, matchup, seat, delay)
-    if learner_kind in ("royalefish", "royalefish_privileged"):
+    if learner_override is not None:
+        learner = learner_override
+    elif learner_kind in ("royalefish", "royalefish_privileged"):
         learner = RoyalefishPolicy(net, tau, delay)
     elif learner_kind == "royalefish_visible":
         learner = VisibleRoyalefishPolicy(net, tau, delay)
@@ -363,8 +366,10 @@ def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, h
         learner = SharedSidePolicy(shared_model)
     else:
         raise ValueError(f"unknown policy: {learner_kind}")
-    opponent = SearchPolicy(horizon, positions)
-    shadow = RoyalefishPolicy(net, tau, delay) if isinstance(learner, VisibleRoyalefishPolicy) else None
+    opponent = SearchPolicy(horizon, positions) if opponent_kind == "search" else Scripted() if opponent_kind == "scripted" else RandomLegal() if opponent_kind == "random_legal" else None
+    if opponent is None:
+        raise ValueError(f"unknown opponent kind: {opponent_kind}")
+    shadow = RoyalefishPolicy(net, tau, delay) if shadow_inputs and isinstance(learner, VisibleRoyalefishPolicy) else None
     tracker = VisibleTracker(seat, {i: r[2] for i, r in catalogue.items()},
                              {name: {ids[c] for c, _ in deck} for name, deck in ALL_MATCHUPS.items()})
     rng = random.Random(seed)
@@ -374,10 +379,11 @@ def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, h
         for commands, ticks in command_history:
             x.step(commands, ticks)
         return x
-    opponent.rebuild_fn = rebuild
+    if isinstance(opponent, SearchPolicy):
+        opponent.rebuild_fn = rebuild
     metrics = {"seed": seed, "matchup": matchup, "seat": seat, "delay_ticks": delay,
                "policy": learner_kind, "opponent_horizon": horizon, "opponent_positions": positions,
-               "opponent_policy": f"SearchPolicy(horizon={horizon},positions={positions})",
+               "opponent_policy": f"SearchPolicy(horizon={horizon},positions={positions})" if opponent_kind == "search" else opponent_kind,
                "royalesim_version": importlib.metadata.version("royalesim"), "card_table": b.card_table(),
                "checkpoint": "C-furnace-graveyard-v862.pt" if isinstance(learner,RoyalefishPolicy) else "shared_policy_pilot.pkl",
                "our_deck_forms": OUR, "opponent_deck_forms": ALL_MATCHUPS[matchup],
@@ -521,6 +527,10 @@ def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, h
     metrics.update(winner=final["winner"], result="win" if final["winner"] == seat else "draw" if final["winner"] == -1 else "loss",
                    tick=final["tick"], tower_hp_difference=sum(own["tower_hp"]) - sum(foe["tower_hp"]),
                    own_tower_hp=sum(own["tower_hp"]), opponent_tower_hp=sum(foe["tower_hp"]),
+                   crowns_by_team=[p["crowns"] for p in final["players"]],
+                   tower_hp_by_team=[p["tower_hp"] for p in final["players"]],
+                   final_game_over=final["game_over"], final_overtime=final["overtime"],
+                   final_regular_ticks=final["regular_ticks"], final_overtime_ticks=final["overtime_ticks"],
                    learner_decisions=learner.decisions, learner_waits=learner.waits,
                    wait_rate=round(learner.waits / max(1, learner.decisions), 4),
                    mean_gate_play_probability=round(sum(getattr(learner,"gate_probs",[])) / max(1,len(getattr(learner,"gate_probs",[]))),4) if isinstance(learner,RoyalefishPolicy) else None,
@@ -528,8 +538,8 @@ def run_game(seed, matchup, seat, delay, learner_kind, net, tau, shared_model, h
                    ambiguous_opponent_abilities=getattr(learner,"ambiguous_abilities",0),
                    filtered_opponent_entities=getattr(learner,"filtered_opponent_entities",None),
                    decisions_with_filtered_entities=getattr(learner,"decisions_with_filtered_entities",None),
-                   opponent_snapshot_failures=opponent.snapshot_failures,
-                   opponent_snapshot_rebuilds=opponent.snapshot_rebuilds,
+                   opponent_snapshot_failures=getattr(opponent, "snapshot_failures", []),
+                   opponent_snapshot_rebuilds=getattr(opponent, "snapshot_rebuilds", []),
                    wall_seconds=round(time.monotonic() - start, 3))
     return metrics
 

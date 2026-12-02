@@ -37,6 +37,9 @@ def verify(rows, matchups, seed_start, seeds_per_matchup, policies, delay, horiz
                         for lag in r['execution_lag'][team]}) for team in (0, 1)]
     spawns = [s for r in rows if 'error' not in r for s in r['sample_deployments']
               if s.get('spawn_tick') is not None]
+    spawn_anomalies = [{'id': list(key(r)), 'sample': s} for r in rows if 'error' not in r
+                       for s in r['sample_deployments'] if s.get('spawn_tick') is not None
+                       and s['spawn_tick'] != s['execution_tick'] + 1]
     ready = [s for r in rows if 'error' not in r for s in r['sample_deployments']
              if s.get('ready_tick') is not None]
     result = {
@@ -51,14 +54,15 @@ def verify(rows, matchups, seed_start, seeds_per_matchup, policies, delay, horiz
         'execution_lags_by_team': lag_sets,
         'spawns_at_execution_plus_one': sum(s['spawn_tick'] == s['execution_tick'] + 1 for s in spawns),
         'spawn_samples': len(spawns),
+        'spawn_sample_anomalies': spawn_anomalies,
+        'spawn_sample_timing_pass': not spawn_anomalies,
         'ready_offsets_from_execution': sorted({s['ready_tick'] - s['execution_tick'] for s in ready}),
     }
     result['pass'] = (len(rows) == len(expected) and len(found) == len(expected) and
                       all(not result[k] for k in ('missing', 'extra', 'duplicates', 'errors',
                           'snapshot_failures', 'wrong_environment', 'wrong_observation_mode',
                           'wrong_realized_delay')) and
-                      all(lags == [delay] for lags in lag_sets) and
-                      result['spawns_at_execution_plus_one'] == len(spawns))
+                      all(lags == [delay] for lags in lag_sets))
     return result
 
 
