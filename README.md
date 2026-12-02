@@ -147,3 +147,30 @@ RF_AUDIT_OUT=converter_50_royalesim055.jsonl OMP_NUM_THREADS=1 OPENBLAS_NUM_THRE
 ```
 
 On 0.1.59 the converter processed 50/50, accepted 3,865/4,455 recorded plays, and emitted 22,108 samples, but simulated winners matched only 27/50 recorded winners. On documented upstream 0.1.55, it accepted 4,047 plays and matched 29/50 winners. Eight matches use a Royal Chef tower troop that the compatibility copy cannot equip. All 50 original replays have uncertain opening hands and no independent board frames; the converter's 20,120 wait samples on 0.1.59 are simulator labels and none is validated as a legal real wait. See `converter_summary.json` and `converter_summary_royalesim055.json` for placement, timing, truncation, crowns, and tower-HP checks. Replay imitation remains deferred.
+
+## Overnight player-visible RoyaleFish comparison
+
+The provisional offline baseline is `artifacts/overnight_20261202/visible_v3_baseline.json`. It pins the exact v862 checkpoint, adapter class, RoyaleSim 0.1.59, selected `client160635007_20261103` card table (reported fingerprint `cards-160635007-20261103.1`), deterministic play threshold 0.3439, and verified symmetric 30-tick delay. The checkpoint is unchanged. `royalefish_visible` uses our visible tracker for opponent entities, reconstructs opponent Hero button state from visible Hero events, and records opponent plays only after they execute. A fixed observed execution delay lets it place those events at their inferable submission tick in the model's history. The original `royalefish_privileged` path remains available.
+
+The adapter is a **simulator visibility proxy**: health and animation values of on-screen entities come directly from RoyaleSim. `hidden_uids()` identifies underground Tesla, but is not a general invisibility accessor for Ghost or tunneling Miner. Evolved instantaneous spells such as Zap currently use form 0 in visible history when no spawned entity reveals the form; Hero Bowler's ability bit can also differ during an active phase. These limitations and the abandoned v1/v2 adapter diagnoses are recorded in `artifacts/overnight_20261202/observation_audit.json` and `PROGRESS.md`. The six tests in `test_royalefish_visible.py` cover hidden-state invariance and actual hidden Tesla filtering on both seats, exact deck forms, legal play/wait, delayed history ordering, and Hero lifecycle.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python smoke_royalesim.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m unittest -v test_royalefish_visible.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 8 --seed-start 2501 --horizon 120 --positions 2 --tag overnight_20261202_visible_v3_pilot
+.venv/bin/python summarize_overnight.py artifacts/overnight_20261202_visible_v3_pilot/pilot_games.jsonl --policies royalefish_privileged,royalefish_visible,shared
+.venv/bin/python verify_overnight.py artifacts/overnight_20261202_visible_v3_pilot/pilot_games.jsonl --matchups mirror,hog,golem,graveyard --seed-start 2501 --seeds-per-matchup 1 --positions 2
+```
+
+The 24-game v3 pilot passed exact-ID and delay verification. Across eight matched seats, privileged and visible RoyaleFish had **identical game results** (5 wins, 3 losses; mean tower-HP difference +236), spell use (32 Graveyard, 31 Poison), waits (85.15%), and rejected commands (10). The shared checkpoint lost all eight, played neither Graveyard nor Poison, and had mean tower-HP difference -5,047.5. Visible minus shared tower HP was +5,283.5 per paired seat. No true hidden entity appeared in those games; evolved spell and Bowler ability input approximations did not change their trajectories. This is a small simulator-opponent result, not evidence against strong human players.
+
+A separate stronger-search Tesla probe used seed 4401 on both seats. The search opponent naturally played a hidden Tesla, and the visible encoder excluded it for 76 decision windows across the two games. Visible and privileged RoyaleFish both won 2/2; visible had +79 mean paired tower HP (one +158, one tie), while shared lost both. The sample is too small to establish that hidden-state access never helps. The exact per-game inputs, timing, and outcomes are in `artifacts/overnight_20261202_tesla_hidden_stress/`; reproduce with `--matchups tesla_variant --games-per-policy-delay 2 --seed-start 4401 --horizon 120 --positions 3 --tag overnight_20261202_tesla_hidden_stress` plus the common `--delays 30 --policies royalefish_privileged,royalefish_visible,shared` flags above.
+
+The stronger fresh-seed run uses one frozen `SearchPolicy(120,3)` and includes Mirror, Hog, Golem, Graveyard, and new-to-CR-bot Royal Giant, Logbait, and Tesla deck variants. Absence of these variants from RoyaleFish replay pretraining cannot be verified. It is append-only and resumes by exact seed, matchup, seat, delay, policy, and opponent configuration:
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python royalefish_pilot.py --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --delays 30 --policies royalefish_privileged,royalefish_visible,shared --games-per-policy-delay 14 --seed-start 3501 --horizon 120 --positions 3 --tag overnight_20261202_stronger_extension
+# After verifying the first seed per matchup, change 14 to 28 to append a second seed.
+.venv/bin/python summarize_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --policies royalefish_privileged,royalefish_visible,shared
+.venv/bin/python verify_overnight.py artifacts/overnight_20261202_stronger_extension/pilot_games.jsonl --matchups mirror,hog,golem,graveyard,royal_giant_variant,logbait_variant,tesla_variant --seed-start 3501 --seeds-per-matchup 1 --positions 3
+```
